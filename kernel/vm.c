@@ -140,11 +140,29 @@ walkaddr(pagetable_t pagetable, uint64 va)
   return pa;
 }
 
+// 递归打印页表，level 0=根，1=二级，2=三级
+static void
+vmprint_level(pagetable_t pagetable, int level)
+{
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pagetable[i];
+    if (pte & PTE_V) {
+      for (int j = 0; j <= level; j++)
+        printf(" ..");
+      uint64 child = PTE2PA(pte);
+      printf("%d: pte %lx pa %lx\n", i, (unsigned long)pte, (unsigned long)child);
+      if (level < 2) {
+        vmprint_level((pagetable_t)child, level + 1);
+      }
+    }
+  }
+}
 
 #if defined(LAB_PGTBL) || defined(SOL_MMAP) || defined(SOL_COW)
 void
 vmprint(pagetable_t pagetable) {
-  // your code here
+  printf("page table %p\n", pagetable);
+  vmprint_level(pagetable, 0);
 }
 #endif
 
@@ -528,8 +546,6 @@ ismapped(pagetable_t pagetable, uint64 va) {
   }
   return 0;
 }
-
-
 
 #ifdef LAB_PGTBL
 pte_t*
