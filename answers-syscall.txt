@@ -1,0 +1,14 @@
+1. Which function called syscall?
+   usertrap() called syscall().
+
+2. What is the value of p->trapframe->a7? What does it represent?
+   The value depends on the system call. For example, 7 represents SYS_exec, 5 represents SYS_read. It represents the system call number.
+
+3. What was the previous mode that the CPU was in?
+   The CPU was in User Mode (SPP bit of sstatus is 0).
+
+4. What is the sepc value when panic occurs? What is the assembly instruction at that address?
+   No panic observed during gdb session.
+
+5. What is the name and PID of the process that caused the panic?
+   No panic observed.

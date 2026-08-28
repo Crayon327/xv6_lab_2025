@@ -109,11 +109,54 @@ sys_uptime(void)
 uint64
 sys_interpose(void)
 {
-    int mask;
-    char path[64];
-    argint(0, &mask);
-    if(argstr(1, path, sizeof(path)) < 0)
+  int mask;
+  char path[256];
+  argint(0, &mask);
+  if(argstr(1, path, sizeof(path)) < 0)
+    return -1;
+  struct proc *p = myproc();
+  p->interpose_mask = mask;
+  safestrcpy(p->allowed_path, path, sizeof(p->allowed_path));
+  return 0;
+}
+
+uint64
+sys_vuln(void)
+{
+    char buf[128];
+    uint64 user_buf;
+    int len;
+
+    argaddr(0, &user_buf);
+    argint(1, &len);
+
+    copyin(myproc()->pagetable, buf, user_buf, len);
+    return 0;
+}
+
+
+uint64
+sys_getsecret(void)
+{
+    uint64 user_buf;
+    int sz;
+
+    argaddr(0, &user_buf);
+    argint(1, &sz);
+
+    struct proc *p = myproc();
+    if(copyout(p->pagetable, user_buf, p->secret_buf, sz) < 0){
         return -1;
-    myproc()->interpose_mask = mask;
+    }
+    return 0;
+}
+
+uint64
+sys_secret_write(void)
+{
+    uint64 user_str;
+    argaddr(0, &user_str);
+    struct proc *p = myproc();
+    copyinstr(p->pagetable, p->secret_buf, user_str, sizeof(p->secret_buf));
     return 0;
 }

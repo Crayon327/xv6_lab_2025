@@ -80,6 +80,7 @@ struct trapframe {
 };
 
 enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
+#define MAX_SANDBOX_PATH 8
 
 // Per-process state
 struct proc {
@@ -105,4 +106,11 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  char allowed_path[256];   // MAXPATH 在 fs.h 中定义为 256
+  int sandbox_enable;
+  uint64 sandbox_allowed;
+  char* sandbox_paths[MAX_SANDBOX_PATH];
+  int sandbox_path_cnt;
+
+  char secret_buf[64];
 };

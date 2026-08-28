@@ -43,3 +43,6 @@ entry("sbrk");
 entry("pause");
 entry("uptime");
 entry("interpose");
+entry("vuln");
+entry("getsecret");
+entry("secret_write");
