@@ -57,9 +57,54 @@ main(int argc, char *argv[])
   exit(0);
 }
 
-void
-memdump(char *fmt, char *data)
-{
-  // Your code here.
+void memdump(char *fmt, char *data) {
+    char *p = fmt;
+    char *d = data;
 
+    while (*p) {
+        switch (*p) {
+            case 'i': {
+                int val = *(int *)d;
+                printf("%d\n", val);
+                d += 4;
+                break;
+            }
+            case 'p': {
+                unsigned long long val = *(unsigned long long *)d;
+                printf("%llx\n", val);
+                d += 8;
+                break;
+            }
+            case 'h': {
+                short val = *(short *)d;
+                printf("%d\n", val);
+                d += 2;
+                break;
+            }
+            case 'c': {
+                char val = *d;
+                printf("%c\n", val);
+                d += 1;
+                break;
+            }
+            case 'S': {
+                printf("%s\n", d);
+                d += strlen(d) + 1; // 结束标识符
+                break;
+            }
+            case 's': {
+                char *str = *(char **)d;
+                if (str) {
+                    printf("%s\n", str);
+                } else {
+                    printf("(null)\n");
+                }
+                d += 8;
+                break;
+            }
+            default:
+                break;
+        }
+        p++;
+    }
 }
