@@ -1,0 +1,22 @@
+1. In the print_pgtbl output, the low addresses map as follows:
+   - va 0x0 and 0x1000: pte 0x21FC885B and 0x21FC7C5B, pa 0x87F22000 and 0x87F1F000, perm 0x5B (R+X+U) – text segment.
+   - va 0x2000: pte 0x21FC7817, pa 0x87F1E000, perm 0x17 (R+W+U) – data segment.
+   - va 0x3000: pte 0x21FC7407, pa 0x87F1D000, perm 0x7 (R+W+U, no X).
+   - va 0x4000: pte 0x21FC70D7, pa 0x87F1C000, perm 0xD7 (R+W+U, with dirty/accessed bits) – likely heap/stack.
+   - va 0x5000-0x9000 are unmapped (pte=0), serving as guard pages.
+   The high addresses:
+   - va 0x3FFFFFE000: pte 0x21FD08C7, pa 0x87F42000, perm 0xC7 (R+W+U) – trapframe page.
+   - va 0x3FFFFFF000: pte 0x2000184B, pa 0x80006000, perm 0x4B (R+X+U) – trampoline page.
+   Permissions: 0x5B = PTE_R | PTE_X | PTE_U, 0x17 = PTE_R | PTE_W | PTE_U, 0x7 = PTE_R | PTE_W | PTE_U (no X), 0xD7 adds PTE_D and PTE_A, 0xC7 = PTE_R | PTE_W | PTE_U, 0x4B = PTE_R | PTE_X | PTE_U.
+
+2. The ugetpid test succeeds because we mapped a shared read-only USYSCALL page at virtual address USYSCALL (0x3FFFFFD000) in the user page table. This page is allocated in allocproc, stores the process's PID, and is mapped with PTE_R|PTE_U. User programs can read this page to obtain the PID without a system call trap, as the kernel does not need to intervene. The PID is set when the process is created and never changes, so it is safe to expose read-only.
+
+3. The vmprint output shows the three-level RISC-V SV39 page table. Each indentation level corresponds to one level:
+   - First indent (" .."): L2 (top-level) entries.
+   - Second indent (" .. .."): L1 (middle-level) entries.
+   - Third indent (" .. .. .."): L0 (leaf) entries.
+   For example, in the vmprint output:
+     " ..0: pte 21fd3401 pa 87f4d000" is an L2 entry pointing to an L1 page.
+     " .. ..0: pte 21fd3001 pa 87f4c000" is an L1 entry pointing to an L0 page.
+     " .. .. ..0: pte 21fd381b pa 87f4e000" is a leaf PTE mapping a 4KB physical page.
+   This hierarchy matches the SV39 design: virtual address bits 30-38 index L2, bits 21-29 index L1, and bits 12-20 index L0.
