@@ -81,6 +81,17 @@ struct trapframe {
 
 enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+#define NMMAP 16
+
+struct vma {
+  uint64 addr;      // 起始地址
+  int len;          // 长度
+  int prot;         // PROT_READ / PROT_WRITE
+  int flags;        // MAP_SHARED / MAP_PRIVATE
+  struct file *f;   // 映射文件
+  int offset;       // 偏移
+};
+
 // Per-process state
 struct proc {
   struct spinlock lock;
@@ -104,4 +115,5 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  struct vma vma[NMMAP];
 };

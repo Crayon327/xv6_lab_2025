@@ -3,8 +3,13 @@
 #include "memlayout.h"
 #include "riscv.h"
 #include "spinlock.h"
+#include "sleeplock.h"
 #include "proc.h"
 #include "defs.h"
+#include "fs.h"
+#include "file.h"
+#include "fcntl.h"
+
 
 struct cpu cpus[NCPU];
 
@@ -272,6 +277,12 @@ kfork(void)
     return -1;
   }
   np->sz = p->sz;
+  // 将父进程的 mmap 区域复制给子进程
+  for (int i = 0; i < NMMAP; i++) {
+    np->vma[i] = p->vma[i];
+    if (np->vma[i].f)
+      filedup(np->vma[i].f); 
+  }
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
@@ -327,6 +338,41 @@ kexit(int status)
 
   if(p == initproc)
     panic("init exiting");
+    // 解除所有 mmap 区域，修改写回文件
+  for (int i = 0; i < NMMAP; i++) {
+    if (p->vma[i].f == 0)
+      continue;
+    struct vma *v = &p->vma[i];
+
+    // MAP_SHARED 区域写回已修改的页
+    if (v->flags & MAP_SHARED) {
+      begin_op();
+      ilock(v->f->ip);
+      uint filesize = v->f->ip->size;
+      iunlock(v->f->ip);
+
+      uint64 start = v->addr;
+      uint64 end = v->addr + v->len;
+      for (uint64 a = start; a < end; a += PGSIZE) {
+        pte_t *pte = walk(p->pagetable, a, 0);
+        if (pte && (*pte & PTE_V)) {
+          uint64 pa = PTE2PA(*pte);
+          int off = v->offset + (a - v->addr);
+          if (off < filesize) {
+            int n = (PGSIZE < filesize - off) ? PGSIZE : (filesize - off);
+            ilock(v->f->ip);
+            writei(v->f->ip, 0, pa, off, n);
+            iunlock(v->f->ip);
+          }
+        }
+      }
+      end_op();
+    }
+
+    uvmunmap(p->pagetable, v->addr, v->len / PGSIZE, 1);
+    fileclose(v->f);
+    v->f = 0;
+  }
 
   // Close all open files.
   for(int fd = 0; fd < NOFILE; fd++){

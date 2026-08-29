@@ -5,8 +5,12 @@
 #include "riscv.h"
 #include "defs.h"
 #include "spinlock.h"
+#include "sleeplock.h"
 #include "proc.h"
 #include "fs.h"
+#include "file.h"
+#include "fcntl.h"
+
 
 /*
  * the kernel's page table.
@@ -454,6 +458,40 @@ vmfault(pagetable_t pagetable, uint64 va, int read)
 {
   uint64 mem;
   struct proc *p = myproc();
+
+  for (int i = 0; i < NMMAP; i++) {
+    if (p->vma[i].f == 0)
+      continue;
+    if (va >= p->vma[i].addr && va < p->vma[i].addr + p->vma[i].len) {
+      if (!read && !(p->vma[i].prot & PROT_WRITE))
+        return 0;
+
+      uint64 baseva = PGROUNDDOWN(va);
+      if (ismapped(pagetable, baseva))
+        return 0;
+
+      mem = (uint64)kalloc();
+      if (mem == 0)
+        return 0;
+      memset((void *)mem, 0, PGSIZE);
+
+      // 从文件对应偏移读取4096字节到物理页
+      int off = p->vma[i].offset + (baseva - p->vma[i].addr);
+      ilock(p->vma[i].f->ip);
+      readi(p->vma[i].f->ip, 0, mem, off, PGSIZE);
+      iunlock(p->vma[i].f->ip);
+
+      // 按 VMA 的保护标志映射到用户页表
+      int perm = PTE_U | PTE_R;
+      if (p->vma[i].prot & PROT_WRITE)
+        perm |= PTE_W;
+      if (mappages(pagetable, baseva, PGSIZE, mem, perm) != 0) {
+        kfree((void *)mem);
+        return 0;
+      }
+      return mem;
+    }
+  }
 
   if (va >= p->sz)
     return 0;

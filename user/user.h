@@ -22,6 +22,8 @@ int mknod(const char*, short, short);
 int unlink(const char*);
 int fstat(int fd, struct stat*);
 int link(const char*, const char*);
+void* mmap(void*, int, int, int, int, int);
+int munmap(void*, int);
 int mkdir(const char*);
 int chdir(const char*);
 int dup(int);

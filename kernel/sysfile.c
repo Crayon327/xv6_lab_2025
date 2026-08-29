@@ -15,6 +15,8 @@
 #include "sleeplock.h"
 #include "file.h"
 #include "fcntl.h"
+#include "memlayout.h"
+
 
 // Fetch the nth word-sized system call argument as a file descriptor
 // and return both the descriptor and the corresponding struct file.
@@ -503,3 +505,118 @@ sys_pipe(void)
   }
   return 0;
 }
+
+uint64
+sys_mmap(void)
+{
+  int len, prot, flags, fd, offset;
+  struct file *f;
+  struct proc *p = myproc();
+
+  argint(1, &len);
+  argint(2, &prot);
+  argint(3, &flags);
+  argint(4, &fd);
+  argint(5, &offset);
+
+  if (fd < 0 || fd >= NOFILE || (f = p->ofile[fd]) == 0)
+    return 0xffffffffffffffff;
+
+  if ((prot & PROT_WRITE) && (flags & MAP_SHARED) && !f->writable)
+    return 0xffffffffffffffff;
+
+  int i;
+  for (i = 0; i < NMMAP; i++)
+    if (p->vma[i].f == 0)
+      break;
+  if (i == NMMAP)
+    return 0xffffffffffffffff;
+
+  uint64 lowest = TRAPFRAME;
+  for (int j = 0; j < NMMAP; j++) {
+    if (p->vma[j].f && p->vma[j].addr < lowest)
+      lowest = p->vma[j].addr;
+  }
+  uint64 addr = PGROUNDDOWN(lowest - len);
+  if (addr < p->sz)
+    return 0xffffffffffffffff;
+
+  // Fill VMA
+  p->vma[i].addr = addr;
+  p->vma[i].len = len;
+  p->vma[i].prot = prot;
+  p->vma[i].flags = flags;
+  p->vma[i].f = f;
+  p->vma[i].offset = offset;
+  filedup(f); 
+  return addr;
+}
+
+uint64
+sys_munmap(void)
+{
+  uint64 addr;
+  int len;
+  struct proc *p = myproc();
+
+  argaddr(0, &addr);
+  argint(1, &len);
+
+  if (len == 0)
+    return 0;
+
+  int i;
+  for (i = 0; i < NMMAP; i++) {
+    if (p->vma[i].f == 0) continue;
+    if (addr >= p->vma[i].addr && addr < p->vma[i].addr + p->vma[i].len)
+      break;
+  }
+  if (i == NMMAP)
+    return -1;
+
+  struct vma *v = &p->vma[i];
+
+  if (v->flags & MAP_SHARED) {
+    begin_op();
+    // 获取文件大小，限制写回长度不超过文件范围
+    ilock(v->f->ip);
+    uint filesize = v->f->ip->size;
+    iunlock(v->f->ip);
+
+    uint64 start = PGROUNDDOWN(addr);
+    uint64 end = PGROUNDUP(addr + len);
+    for (uint64 a = start; a < end; a += PGSIZE) {
+      pte_t *pte = walk(p->pagetable, a, 0);
+      if (pte && (*pte & PTE_V)) {
+        uint64 pa = PTE2PA(*pte);
+        int off = v->offset + (a - v->addr);
+        if (off < filesize) {
+          int n = (PGSIZE < filesize - off) ? PGSIZE : (filesize - off);
+          ilock(v->f->ip);
+          writei(v->f->ip, 0, pa, off, n);
+          iunlock(v->f->ip);
+        }
+      }
+    }
+    end_op();
+  }
+
+  uvmunmap(p->pagetable, addr, len / PGSIZE, 1);
+
+  if (addr == v->addr) {
+    v->addr += len;
+    v->offset += len;
+    v->len -= len;
+  } else {
+    v->len -= len;
+  }
+
+  if (v->len == 0) {
+    fileclose(v->f);
+    v->f = 0;
+  }
+
+  return 0;
+}
+
+
