@@ -60,24 +60,26 @@ void run_exec(char *path)
     if(pid == 0){
         char *argv_local[MAX_EXEC_ARGV];
         int i;
+        int has_placeholder = 0;
         for(i = 0; exec_template[i] != 0 && i < MAX_EXEC_ARGV; i++){
             argv_local[i] = exec_template[i];
-        }
-        argv_local[i] = 0;
-
-        for(i = 0; argv_local[i] != 0; i++){
             if(my_strcmp(argv_local[i], "{}") == 0){
                 argv_local[i] = heap_path;
+                has_placeholder = 1;
             }
             if(my_strcmp(argv_local[i], ";") == 0){
                 argv_local[i] = 0;
                 break;
             }
         }
+        if(!has_placeholder && i < MAX_EXEC_ARGV - 1){
+            argv_local[i] = heap_path;
+            argv_local[i+1] = 0;
+        }
         exec(argv_local[0], argv_local);
-        free(heap_path);
         exit(1);
     }
+    wait(0);
     free(heap_path);
 }
 

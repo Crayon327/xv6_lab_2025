@@ -4,3 +4,4 @@ mkdir c
 echo hello > c/b
 echo hello > b
 find . b -exec grep hello
+echo hello > h

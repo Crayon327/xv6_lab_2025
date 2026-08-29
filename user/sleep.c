@@ -10,6 +10,6 @@ int main(int argc, char* argv[]) {
 
   int seconds = atoi(argv[1]);
 
-  sleep(seconds);
+  pause(seconds);
   exit(0);
 }
