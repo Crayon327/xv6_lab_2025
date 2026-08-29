@@ -14,7 +14,9 @@ struct spinlock {
 #ifdef LAB_LOCK
 // Reader-writer lock.
 struct rwspinlock {
-  // Replace this with your implementation.
-  struct spinlock l;
+  struct spinlock lock;    // 保护下列参数
+  int nreaders;            // 占有锁的读者
+  int nwriters;            // 是否有写者
+  int npending_writers;    // 等待中的写者数量
 };
 #endif

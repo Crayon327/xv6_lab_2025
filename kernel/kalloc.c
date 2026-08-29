@@ -18,15 +18,31 @@ struct run {
   struct run *next;
 };
 
+#ifdef LAB_LOCK
+// Per-CPU free list: each CPU has its own lock and freelist.
+// When a CPU's list is empty, it steals from other CPUs.
+struct {
+  struct spinlock lock;
+  struct run *freelist;
+} kmem[NCPU];
+#else
 struct {
   struct spinlock lock;
   struct run *freelist;
 } kmem;
+#endif
 
 void
 kinit()
 {
+#ifdef LAB_LOCK
+  for (int i = 0; i < NCPU; i++) {
+    initlock(&kmem[i].lock, "kmem");
+    kmem[i].freelist = 0;
+  }
+#else
   initlock(&kmem.lock, "kmem");
+#endif
   freerange(end, (void*)PHYSTOP);
 }
 
@@ -56,10 +72,20 @@ kfree(void *pa)
 
   r = (struct run*)pa;
 
+#ifdef LAB_LOCK
+  push_off();                    // disable interrupts for safe cpuid()
+  int c = cpuid();
+  acquire(&kmem[c].lock);
+  r->next = kmem[c].freelist;
+  kmem[c].freelist = r;
+  release(&kmem[c].lock);
+  pop_off();
+#else
   acquire(&kmem.lock);
   r->next = kmem.freelist;
   kmem.freelist = r;
   release(&kmem.lock);
+#endif
 }
 
 // Allocate one 4096-byte page of physical memory.
@@ -70,11 +96,39 @@ kalloc(void)
 {
   struct run *r;
 
+#ifdef LAB_LOCK
+  push_off();
+  int c = cpuid();
+
+  // Try to allocate from this CPU's own freelist first.
+  acquire(&kmem[c].lock);
+  r = kmem[c].freelist;
+  if(r)
+    kmem[c].freelist = r->next;
+  release(&kmem[c].lock);
+
+  // If this CPU has no free pages, steal from another CPU.
+  if(r == 0) {
+    for (int i = 0; i < NCPU; i++) {
+      if (i == c) continue;
+      acquire(&kmem[i].lock);
+      if (kmem[i].freelist) {
+        r = kmem[i].freelist;
+        kmem[i].freelist = r->next;
+        release(&kmem[i].lock);
+        break;
+      }
+      release(&kmem[i].lock);
+    }
+  }
+  pop_off();
+#else
   acquire(&kmem.lock);
   r = kmem.freelist;
   if(r)
     kmem.freelist = r->next;
   release(&kmem.lock);
+#endif
 
   if(r)
     memset((char*)r, 5, PGSIZE); // fill with junk
