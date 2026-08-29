@@ -104,4 +104,8 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  int alarm_interval;          // 闹钟间隔（滴答数），0 表示未启用
+  void (*alarm_handler)();     // 用户态处理函数地址
+  int alarm_ticks;             // 当前累计滴答数
+  struct trapframe *alarm_trapframe; // 保存的 trapframe（用于 sigreturn）
 };

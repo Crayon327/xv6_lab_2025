@@ -1,0 +1,11 @@
+1. Which registers contain arguments to functions? For example, in main's call to printf, which register holds 13?
+   Arguments are passed in registers a0-a7. In main's call to printf, a2 holds 13 (li a2,13), a1 holds 12 (li a1,12), and a0 holds the address of the format string.
+
+2. Where is the call to printf from main? What is the address of printf?
+   The call to printf is at address 0x30 (jal ra,6ea <printf>). printf is located at address 0x6ea.
+
+3. What is the output of the call program?
+   The program prints "12 13\n". This is because f(8) returns 11 (g(8) returns 8+3=11), so f(8)+1=12, and the second argument is 13.
+
+4. What is the effect of endianness on the output of printf with %x? For example, if printf were called with "%x", would the output differ between RISC-V and x86?
+   RISC-V is little-endian, like x86. Therefore, the output of %x (hexadecimal representation of an integer) would be the same on both architectures, since the byte order in memory matches the logical value. If the system were big-endian, the byte order would differ, but that is not the case here.

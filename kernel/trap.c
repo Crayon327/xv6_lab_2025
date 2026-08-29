@@ -81,8 +81,30 @@ usertrap(void)
     kexit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  if(which_dev == 2) {
+    struct proc *p = myproc();
+    
+    // 如果当前进程启用了 alarm
+    if(p->alarm_interval > 0) {
+      p->alarm_ticks++;
+      if(p->alarm_ticks == p->alarm_interval) {
+        // 重置计数器
+        p->alarm_ticks = 0;
+        
+        // 如果之前没有保存的 trapframe（避免重入）
+        if(p->alarm_trapframe == 0) {
+          // 分配并保存当前 trapframe
+          p->alarm_trapframe = (struct trapframe*)kalloc();
+          if(p->alarm_trapframe) {
+            *p->alarm_trapframe = *p->trapframe;
+            // 修改 epc 指向用户态处理函数
+            p->trapframe->epc = (uint64)p->alarm_handler;
+          }
+        }
+      }
+    }
     yield();
+  }
 
   prepare_return();
 

@@ -149,3 +149,21 @@ printfinit(void)
 {
   initlock(&pr.lock, "pr");
 }
+
+void
+backtrace(void)
+{
+  uint64 fp;
+  asm volatile("mv %0, s0" : "=r" (fp));
+
+  struct proc *p = myproc();
+  uint64 kstack_top = (uint64)p->kstack + PGSIZE;
+  uint64 kstack_bottom = (uint64)p->kstack;
+
+  printf("backtrace:\n");
+  while (fp >= kstack_bottom && fp < kstack_top) {
+    uint64 ra = *(uint64*)(fp - 8);
+    printf("%p\n", (void*)ra);
+    fp = *(uint64*)(fp - 16);   // 移动至前一个帧指针
+  }
+}
