@@ -10,6 +10,22 @@
 #include "file.h"
 #include "net.h"
 
+#define MAX_SOCKS 32
+#define MAX_PKTS  16
+
+struct sock {
+  int inuse;
+  uint16 port;
+  struct spinlock lock;
+  char *bufs[MAX_PKTS];
+  int lens[MAX_PKTS];
+  int head;
+  int tail;
+  int count;
+};
+
+static struct sock socks[MAX_SOCKS];
+
 // xv6's ethernet and IP addresses
 static uint8 local_mac[ETHADDR_LEN] = { 0x52, 0x54, 0x00, 0x12, 0x34, 0x56 };
 static uint32 local_ip = MAKE_IP_ADDR(10, 0, 2, 15);
@@ -34,10 +50,25 @@ netinit(void)
 uint64
 sys_bind(void)
 {
-  //
-  // Your code here.
-  //
+  int port;
+  argint(0, &port);
 
+  for(int i = 0; i < MAX_SOCKS; i++){
+    if(socks[i].inuse && socks[i].port == port)
+      return -1;
+  }
+
+  for(int i = 0; i < MAX_SOCKS; i++){
+    if(socks[i].inuse == 0){
+      socks[i].inuse = 1;
+      socks[i].port = port;
+      socks[i].head = 0;
+      socks[i].tail = 0;
+      socks[i].count = 0;
+      initlock(&socks[i].lock, "sock");
+      return 0;
+    }
+  }
   return -1;
 }
 
@@ -74,10 +105,57 @@ sys_unbind(void)
 uint64
 sys_recv(void)
 {
-  //
-  // Your code here.
-  //
-  return -1;
+  int dport;
+  uint64 src, sport, buf;
+  int maxlen;
+
+  argint(0, &dport);
+  argaddr(1, &src);
+  argaddr(2, &sport);
+  argaddr(3, &buf);
+  argint(4, &maxlen);
+
+  struct sock *s = 0;
+  for(int i = 0; i < MAX_SOCKS; i++){
+    if(socks[i].inuse && socks[i].port == dport){
+      s = &socks[i];
+      break;
+    }
+  }
+  if(s == 0)
+    return -1;
+
+  acquire(&s->lock);
+  while(s->count == 0)
+    sleep(s, &s->lock);
+
+  char *pkt = s->bufs[s->head];
+  s->head = (s->head + 1) % MAX_PKTS;
+  s->count--;
+  release(&s->lock);
+
+  struct eth *eth = (struct eth *)pkt;
+  struct ip *ip = (struct ip *)(pkt + sizeof(*eth));
+  struct udp *udp = (struct udp *)(pkt + sizeof(*eth) + sizeof(*ip));
+
+  uint32 saddr = ntohl(ip->ip_src);
+  uint16 sp = ntohs(udp->sport);
+  int payload_len = ntohs(udp->ulen) - sizeof(*udp);
+  if(payload_len > maxlen)
+    payload_len = maxlen;
+
+  char *payload = pkt + sizeof(*eth) + sizeof(*ip) + sizeof(*udp);
+
+  struct proc *p = myproc();
+  if(copyout(p->pagetable, src, (char *)&saddr, sizeof(saddr)) < 0 ||
+     copyout(p->pagetable, sport, (char *)&sp, sizeof(sp)) < 0 ||
+     copyout(p->pagetable, buf, payload, payload_len) < 0){
+    kfree(pkt);
+    return -1;
+  }
+
+  kfree(pkt);
+  return payload_len;
 }
 
 // This code is lifted from FreeBSD's ping.c, and is copyright by the Regents
@@ -188,10 +266,42 @@ ip_rx(char *buf, int len)
     printf("ip_rx: received an IP packet\n");
   seen_ip = 1;
 
-  //
-  // Your code here.
-  //
-  
+  struct ip *ip = (struct ip *)(buf + sizeof(struct eth));
+
+  if(ip->ip_p != IPPROTO_UDP){
+    kfree(buf);
+    return;
+  }
+
+  struct udp *udp = (struct udp *)(buf + sizeof(struct eth) + sizeof(struct ip));
+  uint16 dport = ntohs(udp->dport);
+
+  struct sock *s = 0;
+  for(int i = 0; i < MAX_SOCKS; i++){
+    if(socks[i].inuse && socks[i].port == dport){
+      s = &socks[i];
+      break;
+    }
+  }
+
+  if(s == 0){
+    kfree(buf);
+    return;
+  }
+
+  acquire(&s->lock);
+  if(s->count >= MAX_PKTS){
+    release(&s->lock);
+    kfree(buf);
+    return;
+  }
+
+  s->bufs[s->tail] = buf;
+  s->lens[s->tail] = len;
+  s->tail = (s->tail + 1) % MAX_PKTS;
+  s->count++;
+  wakeup(s);
+  release(&s->lock);
 }
 
 //
